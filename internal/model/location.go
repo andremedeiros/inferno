@@ -1,56 +1,42 @@
 package model
 
 import (
+	"fmt"
+
 	"github.com/google/uuid"
-	v1profiles "go.opentelemetry.io/proto/otlp/profiles/v1development"
+)
+
+type FrameType string
+
+const (
+	JVMFrame    FrameType = "jvm"
+	KernelFrame FrameType = "kernel"
+	NativeFrame FrameType = "native"
 )
 
 type Location struct {
-	ID uuid.UUID
-
-	ParentID uuid.UUID
-	BinaryID uuid.UUID
-
-	Filename string
-	Function string
-	Line     int
-	Offset   int
+	ID           uuid.UUID
+	ParentID     uuid.UUID
+	ExecutableID uuid.UUID
+	HTLHash      string
+	Address      uint64
+	Folded       bool
+	FrameType    FrameType
+	Filename     string
+	Line         int
+	Function     string
+	MemoryStart  uint64
+	MemoryLimit  uint64
+	FileOffset   uint64
 }
 
-func locationsFromProto(ppb *v1profiles.Profile, spb *v1profiles.Sample) []Location {
-	start := spb.GetLocationsStartIndex()
-	length := spb.GetLocationsLength()
-
-	ll := ppb.GetLocationTable()[start : start+length]
-
-	locations := make([]Location, 0)
-
-	for _, l := range ll {
-		filename, function, line := lineFromProto(ppb, l.GetLine())
-		mapping := ppb.GetMappingTable()[l.GetMappingIndex()]
-
-		locations = append(locations, Location{
-			Filename: filename,
-			Function: function,
-			Line:     line,
-			Offset:   int(mapping.GetFileOffset()),
-		})
+func (l *Location) String() string {
+	switch l.FrameType {
+	case NativeFrame:
+		return fmt.Sprintf("%s+0x%d", l.Filename, l.FileOffset)
+	case KernelFrame:
+		return fmt.Sprintf("<kernel>+0x%d %s", l.MemoryStart, l.Function)
+	default:
+		return fmt.Sprintf("%s:%d %s", l.Filename, l.Line, l.Function)
 	}
-
-	return locations
-}
-
-func lineFromProto(ppb *v1profiles.Profile, lpb []*v1profiles.Line) (string, string, int) {
-	filename := "<unknown>"
-	function := "<unknown>"
-	lineNo := 0
-
-	for _, line := range lpb {
-		fun := ppb.FunctionTable[line.GetFunctionIndex()]
-		filename = ppb.StringTable[fun.GetFilenameStrindex()]
-		function = ppb.StringTable[fun.GetNameStrindex()]
-		lineNo = int(line.GetLine())
-	}
-
-	return filename, function, lineNo
 }

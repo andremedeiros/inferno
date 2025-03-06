@@ -29,10 +29,9 @@ func Migrate(uri string, reset bool) error {
 		}
 	}
 
-	err = m.Up()
-	if err == migrate.ErrNoChange {
-		return nil
+	if err := m.Up(); err != migrate.ErrNoChange {
+		return err
 	}
 
-	return err
+	return nil
 }

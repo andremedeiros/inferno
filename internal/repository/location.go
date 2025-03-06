@@ -9,7 +9,6 @@ import (
 )
 
 type Location interface {
-	GetByParentID(ctx context.Context, pid uuid.UUID) ([]model.Location, error)
-	GetOrCreate(ctx context.Context, l *model.Location) error
-	Create(ctx context.Context, l *model.Location) error
+	Find(ctx context.Context, id uuid.UUID) (*model.Location, error)
+	FindOrCreateByParentID(ctx context.Context, parentID uuid.UUID, location *model.Location) error
 }
