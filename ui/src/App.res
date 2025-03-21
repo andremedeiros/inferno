@@ -17,43 +17,54 @@ let make = () => {
         let response = await Fetch.fetch("http://localhost:8080/api/locations")
         let data = await Fetch.Response.json(response)
 
-        // Process the data - the API returns a map of executable IDs to location nodes
-        // We need to convert this to an array of flameGraphData objects
-        let executables = data->Obj.magic->Js.Dict.entries
+        // Process the data using the decoders from FlameGraphService
+        let locationsArray = data->Js.Json.decodeArray->Option.getOr([])
 
-        let flameGraphDataArray = executables->Array.map(((_, executableRoot)) => {
-          let root = executableRoot->Obj.magic
+        // Group by executable ID
+        let executables = Js.Dict.empty()
 
-          // Convert to our flameGraphData type
-          {
-            hits: root.hits,
-            children: Some(
-              root.children->Array.map(
-                child => {
-                  let childObj = child->Obj.magic
-                  {
-                    location: Some(childObj.location),
-                    hits: childObj.hits,
-                    children: if Js.typeof(childObj.children) === "undefined" {
-                      None
-                    } else {
-                      Some(childObj.children->Obj.magic)
-                    },
-                  }
-                },
-              ),
-            ),
-            executable: root.executable,
+        locationsArray->Array.forEach(locationNode => {
+          let dict = locationNode->Js.Json.decodeObject->Option.getOr(Js.Dict.empty())
+          let executableJson = dict->Js.Dict.get("executable")
+
+          // Process only if we have an executable
+          switch executableJson {
+          | Some(execJson) => {
+              let execDict = switch execJson->Js.Json.decodeObject {
+              | Some(d) => d
+              | None => Js.Dict.empty()
+              }
+              let execId = FlameGraphService.getStringFromDict(execDict, "id")
+
+              if execId != "" {
+                executables->Js.Dict.set(execId, locationNode)
+              }
+            }
+          | None => ()
           }
         })
+
+        // Convert to our flameGraphData type
+        let flameGraphDataArray =
+          executables
+          ->Js.Dict.entries
+          ->Array.map(((_, locationNode)) => {
+            let dict = switch locationNode->Js.Json.decodeObject {
+            | Some(d) => d
+            | None => Js.Dict.empty()
+            }
+            let executableJson = dict->Js.Dict.get("executable")
+
+            FlameGraphService.Decoders.decodeFlameGraphData(locationNode, executableJson)
+          })
 
         setFlameGraphDataArray(_ => flameGraphDataArray)
         setError(_ => None)
       } catch {
       | exn => {
-          let msg = switch Js.Exn.message(exn->Obj.magic) {
-          | Some(m) => m
-          | None => "Unknown error"
+          let msg = switch exn {
+          | Js.Exn.Error(e) => Js.Exn.message(e)->Option.getOr("Unknown error")
+          | _ => "Unknown error"
           }
           setError(_ => Some(msg))
           setFlameGraphDataArray(_ => [])
