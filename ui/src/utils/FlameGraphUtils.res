@@ -61,46 +61,122 @@ let generateColor = (node: flameGraphNode, colorScheme: string): string => {
 }
 
 // Process the flamegraph data for rendering
-let processFlameGraphData = (
-  data: flameGraphData,
-  totalHits: int,
-  colorScheme: string
-): array<processedNode> => {
+let processFlameGraphData = (data: flameGraphData, totalHits: int, colorScheme: string): array<
+  processedNode,
+> => {
   // Recursive function to process nodes
-  let rec processNode = (node: flameGraphNode, depth: int, startX: float): processedNode => {
+  let rec processNode = (
+    node: flameGraphNode,
+    depth: int,
+    startX: float,
+    parentWidth: float,
+    isTopLevel: bool,
+    ~parentNode: option<flameGraphNode>=None,
+  ): processedNode => {
+    // Calculate percentage based on total hits
     let percentage = node.hits->Int.toFloat /. totalHits->Int.toFloat
-    let width = percentage *. 100.0
+
+    // Width calculation
+    let width = if isTopLevel {
+      // Top level nodes use full width
+      100.0
+    } else {
+      // For child nodes, calculate width based on parent's width and the node's proportion of parent's hits
+      switch parentNode {
+      | Some(parent) => {
+          // Get parent's total hits from its children
+          let parentChildrenTotalHits = switch parent.children {
+          | Some(children) => {
+              let total = ref(0)
+              children->Array.forEach(child => {
+                total.contents = total.contents + child.hits
+              })
+              total.contents
+            }
+          | None => parent.hits
+          }
+
+          // Calculate this node's percentage of parent's children hits
+          let nodePercentage = if parentChildrenTotalHits > 0 {
+            node.hits->Int.toFloat /. parentChildrenTotalHits->Int.toFloat
+          } else {
+            0.0
+          }
+
+          // Width is a percentage of parent's width
+          nodePercentage *. parentWidth
+        }
+      | None => percentage *. 100.0 // Fallback if no parent
+      }
+    }
 
     let name = getNodeName(node.location)
     let color = generateColor(node, colorScheme)
 
+    // Calculate total hits for this node's children
+    let nodeChildrenTotalHits = switch node.children {
+    | None => 0
+    | Some(children) => {
+        let total = ref(0)
+        children->Array.forEach(child => {
+          total.contents = total.contents + child.hits
+        })
+        total.contents
+      }
+    }
+
     // Safely handle potentially undefined children
     let processedChildren = switch node.children {
     | None => []
-    | Some(children) =>
-      children->Array.mapWithIndex((child, index) => {
-        let childStartX = if index == 0 {
-          startX
-        } else {
-          let previousWidth = ref(0.0)
+    | Some(children) => {
+        // Calculate total hits for all children
+        let totalChildrenHits = ref(0)
+        children->Array.forEach(child => {
+          totalChildrenHits.contents = totalChildrenHits.contents + child.hits
+        })
 
-          // Calculate width of previous siblings
-          for i in 0 to index - 1 {
-            let sibling = children->Array.getUnsafe(i)
-            previousWidth.contents = previousWidth.contents +. (sibling.hits->Int.toFloat /. totalHits->Int.toFloat *. 100.0)
+        // Process each child
+        children->Array.mapWithIndex((child, index) => {
+          // Calculate child's percentage of parent's total children hits
+          let childPercentage = if totalChildrenHits.contents > 0 {
+            child.hits->Int.toFloat /. totalChildrenHits.contents->Int.toFloat
+          } else {
+            1.0 /. children->Array.length->Int.toFloat // Equal distribution if no hits
           }
 
-          startX +. previousWidth.contents
-        }
+          // Calculate child's width as a percentage of parent's width
+          let childWidth = childPercentage *. width
 
-        processNode(child, depth + 1, childStartX)
-      })
+          // Calculate child's starting position
+          let childStartX = if index == 0 {
+            startX
+          } else {
+            let previousWidth = ref(0.0)
+
+            // Sum up widths of all previous siblings
+            for i in 0 to index - 1 {
+              let sibling = children->Array.getUnsafe(i)
+              let siblingPercentage = if totalChildrenHits.contents > 0 {
+                sibling.hits->Int.toFloat /. totalChildrenHits.contents->Int.toFloat
+              } else {
+                1.0 /. children->Array.length->Int.toFloat
+              }
+              previousWidth.contents = previousWidth.contents +. siblingPercentage *. width
+            }
+
+            startX +. previousWidth.contents
+          }
+
+          // Process the child node
+          processNode(child, depth + 1, childStartX, childWidth, false, ~parentNode=Some(node))
+        })
+      }
     }
 
     {
       id: switch node.location {
-        | Some(loc) => loc.id
-        | None => Js.Date.now()->Js.Float.toString // Generate a unique ID if location is None
+      | Some(loc) => loc.id
+      | None => Js.Date.now()->Js.Float.toString // Generate a unique ID if location is None
       },
       name,
       value: node.hits,
@@ -110,23 +186,23 @@ let processFlameGraphData = (
       width,
       color,
       location: switch node.location {
-        | Some(loc) => loc
-        | None => {
-            // Create a default location if None
-            id: Js.Date.now()->Js.Float.toString,
-            parentId: "",
-            executableId: "",
-            htlHash: "",
-            address: 0,
-            folded: false,
-            frameType: "",
-            filename: "unknown",
-            line: 0,
-            function: "",
-            memoryStart: 0,
-            memoryLimit: 0,
-            fileOffset: 0,
-          }
+      | Some(loc) => loc
+      | None => {
+          // Create a default location if None
+          id: Js.Date.now()->Js.Float.toString,
+          parentId: "",
+          executableId: "",
+          htlHash: "",
+          address: 0,
+          folded: false,
+          frameType: "",
+          filename: "unknown",
+          line: 0,
+          function: "",
+          memoryStart: 0,
+          memoryLimit: 0,
+          fileOffset: 0,
+        }
       },
       children: processedChildren,
     }
@@ -137,24 +213,44 @@ let processFlameGraphData = (
   switch data.children {
   | None => []
   | Some(children) =>
-    children->Array.mapWithIndex((node, index) => {
-      let startX = if index == 0 {
-        0.0
-      } else {
-        let previousWidth = ref(0.0)
+    // Calculate total hits for top-level nodes
+    let topLevelTotalHits = {
+      let total = ref(0)
+      children->Array.forEach(node => {
+        total.contents = total.contents + node.hits
+      })
+      total.contents > 0 ? total.contents : totalHits
+    }
 
-        // Calculate width of previous siblings
-        for i in 0 to index - 1 {
-          let sibling = children->Array.getUnsafe(i)
-          previousWidth.contents = previousWidth.contents +. (sibling.hits->Int.toFloat /. totalHits->Int.toFloat *. 100.0)
+    // If there's only one top-level node, it should take the full width
+    if children->Array.length == 1 {
+      [processNode(children->Array.getUnsafe(0), 0, 0.0, 100.0, true)]
+    } else {
+      // For multiple top-level nodes, calculate their widths proportionally
+      // but ensure they collectively span 100% width
+      children->Array.mapWithIndex((node, index) => {
+        let nodePercentage = node.hits->Int.toFloat /. topLevelTotalHits->Int.toFloat
+        let width = nodePercentage *. 100.0
+
+        let startX = if index == 0 {
+          0.0
+        } else {
+          let previousWidth = ref(0.0)
+
+          // Calculate width of previous siblings
+          for i in 0 to index - 1 {
+            let sibling = children->Array.getUnsafe(i)
+            let siblingPercentage = sibling.hits->Int.toFloat /. topLevelTotalHits->Int.toFloat
+            previousWidth.contents = previousWidth.contents +. siblingPercentage *. 100.0
+          }
+
+          previousWidth.contents
         }
 
-        previousWidth.contents
-      }
-
-      processNode(node, 0, startX)
-    })
-  | _ => []
+        processNode(node, 0, startX, width, true)
+      })
+    }
+  | Some([]) => [] // Handle empty children array explicitly
   }
 }
 
@@ -170,10 +266,15 @@ let filterNodes = (nodes: array<processedNode>, searchTerm: string): array<proce
 
       // Process children
       let childrenResults = node.children->Array.map(filterNode)
-      let filteredChildren = childrenResults->Array.filter(result => result != None)->Array.map(opt => opt->Option.getOr({
-        ...node,
-        children: [],
-      }))
+      let filteredChildren =
+        childrenResults
+        ->Array.filter(result => result != None)
+        ->Array.map(opt =>
+          opt->Option.getOr({
+            ...node,
+            children: [],
+          })
+        )
 
       if nameMatches || filteredChildren->Array.length > 0 {
         Some({
@@ -187,31 +288,35 @@ let filterNodes = (nodes: array<processedNode>, searchTerm: string): array<proce
 
     // Apply the filter to all nodes
     let results = nodes->Array.map(filterNode)
-    results->Array.filter(result => result != None)->Array.map(opt => opt->Option.getOr({
-      id: "",
-      name: "",
-      value: 0,
-      percentage: 0.0,
-      depth: 0,
-      startX: 0.0,
-      width: 0.0,
-      color: "",
-      location: {
+    results
+    ->Array.filter(result => result != None)
+    ->Array.map(opt =>
+      opt->Option.getOr({
         id: "",
-        parentId: "",
-        executableId: "",
-        htlHash: "",
-        address: 0,
-        folded: false,
-        frameType: "",
-        filename: "",
-        line: 0,
-        function: "",
-        memoryStart: 0,
-        memoryLimit: 0,
-        fileOffset: 0,
-      },
-      children: [],
-    }))
+        name: "",
+        value: 0,
+        percentage: 0.0,
+        depth: 0,
+        startX: 0.0,
+        width: 0.0,
+        color: "",
+        location: {
+          id: "",
+          parentId: "",
+          executableId: "",
+          htlHash: "",
+          address: 0,
+          folded: false,
+          frameType: "",
+          filename: "",
+          line: 0,
+          function: "",
+          memoryStart: 0,
+          memoryLimit: 0,
+          fileOffset: 0,
+        },
+        children: [],
+      })
+    )
   }
 }
