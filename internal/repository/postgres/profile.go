@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/andremedeiros/inferno/internal/model"
-	"github.com/andremedeiros/inferno/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/andremedeiros/inferno/internal/model"
+	"github.com/andremedeiros/inferno/internal/repository"
 )
 
 type postgresProfile struct {

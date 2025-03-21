@@ -17,6 +17,8 @@ import (
 )
 
 func TestCollector_Import(t *testing.T) {
+	t.Parallel()
+
 	pool, tx := testutil.SetupDatabase(t)
 
 	hostRepository := postgres.NewHost(pool, pool)

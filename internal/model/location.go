@@ -15,19 +15,19 @@ const (
 )
 
 type Location struct {
-	ID           uuid.UUID
-	ParentID     uuid.UUID
-	ExecutableID uuid.UUID
-	HTLHash      string
-	Address      uint64
-	Folded       bool
-	FrameType    FrameType
-	Filename     string
-	Line         int
-	Function     string
-	MemoryStart  uint64
-	MemoryLimit  uint64
-	FileOffset   uint64
+	ID           uuid.UUID `json:"id"`
+	ParentID     uuid.UUID `json:"parentId"`
+	ExecutableID uuid.UUID `json:"executableId"`
+	HTLHash      string    `json:"htlHash"`
+	Address      uint64    `json:"address"`
+	Folded       bool      `json:"folded"`
+	FrameType    FrameType `json:"frameType"`
+	Filename     string    `json:"filename"`
+	Line         int       `json:"line"`
+	Function     string    `json:"function"`
+	MemoryStart  uint64    `json:"memoryStart"`
+	MemoryLimit  uint64    `json:"memoryLimit"`
+	FileOffset   uint64    `json:"fileOffset"`
 }
 
 func (l *Location) String() string {
