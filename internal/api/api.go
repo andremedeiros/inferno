@@ -28,6 +28,8 @@ func (api *API) GetLocations(w http.ResponseWriter, r *http.Request) {
 		locations = append(locations, node)
 	}
 
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(locations)
 }

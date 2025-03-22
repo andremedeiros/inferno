@@ -1,4 +1,7 @@
 .env
 coverage.out
 inferno-*
-ui/elm-stuff
+ui/node_modules
+ui/lib
+ui/dist
+.DS_Store
