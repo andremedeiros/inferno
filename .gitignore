@@ -1,6 +1,6 @@
 .env
 coverage.out
-inferno-*
+/inferno-*
 ui/node_modules
 ui/lib
 ui/dist
